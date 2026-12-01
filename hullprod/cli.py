@@ -41,6 +41,31 @@ def _advanced(parser: argparse.ArgumentParser, *names: str, **kwargs) -> None:
     parser.add_argument(*names, **kwargs)
 
 
+def _worker_count(value: str) -> int:
+    try:
+        workers = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("--parallel requires an integer between 1 and 61") from error
+    if not 1 <= workers <= 61:
+        raise argparse.ArgumentTypeError("--parallel requires an integer between 1 and 61")
+    return workers
+
+
+def _automatic_worker_count() -> int:
+    """Use logical CPUs reported by the runtime, within the portable pool limit."""
+    process_cpu_count = getattr(os, "process_cpu_count", None)
+    if process_cpu_count is not None:
+        count = process_cpu_count()
+    elif hasattr(os, "sched_getaffinity"):
+        try:
+            count = len(os.sched_getaffinity(0))
+        except OSError:
+            count = os.cpu_count()
+    else:
+        count = os.cpu_count()
+    return min(61, max(1, count or 1))
+
+
 class _HullProdParser(argparse.ArgumentParser):
     """Parser that accepts the legacy ``assess`` token transparently."""
 
@@ -48,7 +73,10 @@ class _HullProdParser(argparse.ArgumentParser):
         values = list(sys.argv[1:] if args is None else args)
         if values and values[0] == "assess":
             values = values[1:]
-        return super().parse_args(values, namespace)
+        parsed = super().parse_args(values, namespace)
+        if parsed.workers is None:
+            parsed.workers = _automatic_worker_count()
+        return parsed
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -62,6 +90,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("geometry", type=Path, help="Input geometry file.")
     parser.add_argument("--version", action="version", version=f"hullprod {__version__}")
+    parser.add_argument(
+        "--parallel", nargs="?", const=None, type=_worker_count, default=1,
+        dest="workers", metavar="N",
+        help=("Parallel BRep integration/fields or mesh curvature: omit N to use the "
+              "detected logical CPU count (maximum 61), or specify N CPU workers. "
+              "Without this flag execution is serial."),
+    )
     parser.add_argument(
         "--out",
         type=Path,
@@ -218,6 +253,7 @@ def main(argv=None) -> int:
     )
     stations = args.stations if args.stations is not None else (80 if experimental else 0)
     cfg = ProducibilityConfig(
+        workers=args.workers,
         length_ref=args.lref,
         k_threshold=args.k_threshold,
         h_threshold=args.h_threshold,
@@ -245,6 +281,8 @@ def main(argv=None) -> int:
     out_dir = args.out or (Path.cwd() / f"{args.geometry.stem}_hullprod")
     if not args.quiet:
         print(f"HullProd {__version__} — starting assessment", file=sys.stderr)
+        if args.workers > 1:
+            print(f"CPU parallelism: {args.workers} workers", file=sys.stderr)
 
     def progress(message: str) -> None:
         if not args.quiet or message.startswith("WARNING:"):

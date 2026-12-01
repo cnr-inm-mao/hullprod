@@ -95,10 +95,16 @@ def compute_brep_metrics(
     config: ProducibilityConfig | None = None,
     *,
     progress: Callable[[str], None] | None = None,
+    worker_pool=None,
 ) -> BRepAssessment:
     """Evaluate canonical metrics directly from trimmed parametric geometry."""
     if config is None:
         config = ProducibilityConfig()
+    if config.workers > 1 and worker_pool is None:
+        from .brep_parallel import BRepWorkerPool
+
+        with BRepWorkerPool(model, config) as pool:
+            return compute_brep_metrics(model, config, progress=progress, worker_pool=pool)
     emit = progress or (lambda _message: None)
     bounds = np.asarray(model.metadata["bounds"], dtype=float)
     emit("Estimating automatic geometric span for reference-length provenance...")
@@ -119,7 +125,7 @@ def compute_brep_metrics(
         emit(f"WARNING: {reference_warning}")
     emit("Computing native BRep metric integrals...")
     core_started = perf_counter()
-    integral = integrate_brep_metrics(model, config, length_ref=length_ref)
+    integral = integrate_brep_metrics(model, config, length_ref=length_ref, worker_pool=worker_pool)
     phase_timings["canonical_core_metrics_seconds"] = perf_counter() - core_started
     emit(f"BRep integrals completed in {phase_timings['canonical_core_metrics_seconds']:.1f} s.")
     if config.n_stations > 0:
@@ -209,7 +215,7 @@ def compute_brep_metrics(
         quality = config.brep_display_quality.upper()
         emit(f"Generating {quality} display tessellation...")
         display_started = perf_counter()
-        display = generate_brep_display(model, config, length_ref=length_ref)
+        display = generate_brep_display(model, config, length_ref=length_ref, worker_pool=worker_pool)
         phase_timings["display_tessellation_seconds"] = perf_counter() - display_started
         display_mesh = display.mesh
         local_fields = display.local_fields
@@ -284,6 +290,9 @@ def compute_brep_metrics(
         "display_mesh": display_metadata,
         "canonical_metrics_depend_on_display_mesh": False,
         "phase_timings": phase_timings,
+        "execution": worker_pool.metadata() if worker_pool is not None else {
+            "requested_workers": 1, "executor": "serial",
+        },
         "units": units,
     }
     result = MetricResult(

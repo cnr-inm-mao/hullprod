@@ -12,6 +12,16 @@ from hullprod.metrics import compute_metrics
 from hullprod.types import MetricResult, ProducibilityConfig
 
 
+def test_clean_mesh_repairs_inconsistent_winding():
+    mesh = trimesh.Trimesh(
+        vertices=[[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]],
+        faces=[[0, 1, 2], [1, 2, 3]],
+        process=False,
+    )
+    assert not mesh.is_winding_consistent
+    assert clean_mesh(mesh).is_winding_consistent
+
+
 def test_regular_closed_sphere_has_good_curvature_reliability():
     mesh = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
     quality = analyze_mesh_quality(mesh)

@@ -48,6 +48,7 @@ def test_complete_mesh_output_directory_is_manifested_and_linked(tmp_path: Path)
     assert manifest["output_layout_version"] == OUTPUT_LAYOUT_VERSION
     manifested = {entry["path"] for entry in manifest["files"]}
     assert required <= manifested
+    assert all("\\" not in relative for relative in manifested)
     assert all(entry["exists"] for entry in manifest["files"])
 
     field_manifest = json.loads((output / "field_manifest.json").read_text())
@@ -73,6 +74,7 @@ def test_complete_mesh_output_directory_is_manifested_and_linked(tmp_path: Path)
     }
 
     report = (output / "report.html").read_text(encoding="utf-8")
+    assert "href='fields/surface_fields.vtp'" in report
     assert "data:image/png;base64," in report
     assert "geometry-based screening descriptors" in report
     sections = (

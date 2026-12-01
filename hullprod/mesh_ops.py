@@ -45,8 +45,8 @@ def boundary_vertices(mesh: trimesh.Trimesh) -> np.ndarray:
     """Boolean mask of boundary vertices."""
     n = len(mesh.vertices)
     mask = np.zeros(n, dtype=bool)
-    edges = mesh.edges_sorted
-    edges_unique, counts = np.unique(edges, axis=0, return_counts=True)
+    edges_unique = mesh.edges_unique
+    counts = np.bincount(mesh.edges_unique_inverse, minlength=len(edges_unique))
     boundary_edges = edges_unique[counts == 1]
     if len(boundary_edges):
         mask[np.unique(boundary_edges.ravel())] = True
@@ -138,19 +138,14 @@ def edge_neighbor_data(mesh: trimesh.Trimesh):
     order = np.lexsort((edges[:, 1], edges[:, 0]))
     edges_o = edges[order]
     faces_o = face_ids[order]
-    unique_edges, adjacent = [], []
-    i = 0
-    while i < len(edges_o):
-        j = i + 1
-        while j < len(edges_o) and np.all(edges_o[j] == edges_o[i]):
-            j += 1
-        if j - i == 2:
-            unique_edges.append(edges_o[i])
-            adjacent.append(faces_o[i:j])
-        i = j
-    if not unique_edges:
+    if len(edges_o) == 0:
         return np.empty((0, 2), dtype=int), np.empty((0, 2), dtype=int)
-    return np.asarray(unique_edges, dtype=int), np.asarray(adjacent, dtype=int)
+    # Same lexicographic groups and face order as the former Python scan.
+    # Keep only exactly-two incidences: boundary and non-manifold policies stay unchanged.
+    starts = np.r_[0, np.flatnonzero(np.any(edges_o[1:] != edges_o[:-1], axis=1)) + 1]
+    counts = np.diff(np.r_[starts, len(edges_o)])
+    paired = starts[counts == 2]
+    return edges_o[paired], np.column_stack((faces_o[paired], faces_o[paired + 1]))
 
 
 def largest_connected_component(mesh: trimesh.Trimesh) -> trimesh.Trimesh:

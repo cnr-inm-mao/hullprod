@@ -40,8 +40,13 @@ class ProducibilityConfig:
     brep_display_linear_deflection: float | None = None
     brep_display_angular_deflection: float | None = None
     brep_cache: bool = True
+    workers: int = 1
 
     def __post_init__(self) -> None:
+        if isinstance(self.workers, bool) or not isinstance(self.workers, int) or self.workers < 1:
+            raise ValueError("workers must be a positive integer")
+        if self.workers > 61:
+            raise ValueError("workers must be at most 61 (portable process-pool limit)")
         if self.section_side_policy not in {"as_represented", "starboard_half"}:
             raise ValueError(
                 "section_side_policy must be 'as_represented' or 'starboard_half'"

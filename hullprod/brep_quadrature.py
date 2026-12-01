@@ -63,6 +63,32 @@ class _Statistics:
     top_cell_counter: int = 0
     face_failures: list[dict[str, Any]] = field(default_factory=list)
 
+    def merge(self, other: _Statistics) -> None:
+        """Reduce cell diagnostics in traversal order, retaining global cell IDs."""
+        for name in (
+            "evaluated_points", "outside_points", "singular_area_points",
+            "invalid_curvature_points", "invalid_fairness_points", "lprop_mismatch_points",
+            "accepted_cells", "subdivided_cells", "unconverged_cells_at_maximum_depth",
+            "maximum_depth_integrals", "unconverged_integrals",
+        ):
+            setattr(self, name, getattr(self, name) + getattr(other, name))
+        for name in ("minimum_jacobian", "minimum_metric_determinant"):
+            setattr(self, name, min(getattr(self, name), getattr(other, name)))
+        for name in (
+            "maximum_depth_reached", "maximum_jacobian", "maximum_metric_condition",
+            "maximum_abs_mean_curvature", "maximum_abs_gaussian_curvature",
+            "maximum_gradient_mean",
+        ):
+            setattr(self, name, max(getattr(self, name), getattr(other, name)))
+        for score, counter, record in sorted(other.top_cells, key=lambda item: item[1]):
+            item = (score, self.top_cell_counter + counter, record)
+            if len(self.top_cells) < 40:
+                heappush(self.top_cells, item)
+            elif score > self.top_cells[0][0]:
+                heapreplace(self.top_cells, item)
+        self.top_cell_counter += other.top_cell_counter
+        self.face_failures.extend(other.face_failures)
+
     def record_cell(self, record: dict[str, Any], *, score: float) -> None:
         """Retain a bounded set of dominant physical integration cells."""
         item = (float(score), self.top_cell_counter, record)
@@ -256,7 +282,7 @@ def _relative_error(low: np.ndarray, high: np.ndarray, *, mode: str) -> float:
     return float(np.max(np.abs(high[active] - low[active]) / scale))
 
 
-def _adaptive_cell(
+def _probe_adaptive_cell(
     face: Any,
     surface: Any,
     classifier: Any,
@@ -272,7 +298,7 @@ def _adaptive_cell(
     k_threshold: float,
     statistics: _Statistics,
     face_index: int,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+) -> tuple[np.ndarray, float, bool]:
     low_order = max(2, order - 2)
     low, low_inside, low_outside = _integrate_cell(
         face,
@@ -330,44 +356,22 @@ def _adaptive_cell(
                 },
                 score=score,
             )
-        return high, high, high, error
+        return high, error, False
     statistics.subdivided_cells += 1
-    u0, u1, v0, v1 = bounds
-    um = 0.5 * (u0 + u1)
-    vm = 0.5 * (v0 + v1)
+    return high, error, True
+
+
+def _combine_children(high, error, depth, maximum_depth, children):
     total = np.zeros(_N_QUANTITIES, dtype=float)
     previous_total = np.zeros(_N_QUANTITIES, dtype=float)
     previous_previous_total = np.zeros(_N_QUANTITIES, dtype=float)
     errors = []
-    for child in (
-        (u0, um, v0, vm),
-        (um, u1, v0, vm),
-        (u0, um, vm, v1),
-        (um, u1, vm, v1),
-    ):
-        value, child_previous, child_previous_previous, child_error = _adaptive_cell(
-            face,
-            surface,
-            classifier,
-            child,
-            mode=mode,
-            order=order,
-            tolerance=tolerance,
-            maximum_depth=maximum_depth,
-            depth=depth + 1,
-            length_ref=length_ref,
-            h_threshold=h_threshold,
-            k_threshold=k_threshold,
-            statistics=statistics,
-            face_index=face_index,
-        )
+    for value, child_previous, child_previous_previous, child_error in children:
         total += value
         previous_total += child_previous
         previous_previous_total += child_previous_previous
         errors.append(child_error)
-    # This is the same adaptive tree truncated by exactly one terminal level.
-    # It provides a bounded refinement-growth diagnostic without a second full
-    # integration.  Accepted cells above the terminal level are unchanged.
+    # Preserve the exact serial tree and both bounded-refinement estimates.
     if depth == maximum_depth - 1:
         previous_total = high
         previous_previous_total = high
@@ -376,13 +380,87 @@ def _adaptive_cell(
     return total, previous_total, previous_previous_total, max(errors, default=error)
 
 
+def _child_bounds(bounds):
+    u0, u1, v0, v1 = bounds
+    um, vm = 0.5 * (u0 + u1), 0.5 * (v0 + v1)
+    return ((u0, um, v0, vm), (um, u1, v0, vm),
+            (u0, um, vm, v1), (um, u1, vm, v1))
+
+
+def _adaptive_cell(face, surface, classifier, bounds, *, statistics, **settings):
+    high, error, refine = _probe_adaptive_cell(
+        face, surface, classifier, bounds, statistics=statistics, **settings,
+    )
+    if not refine:
+        return high, high, high, error
+    depth = settings["depth"]
+    children = (
+        _adaptive_cell(face, surface, classifier, child, statistics=statistics,
+                       **{**settings, "depth": depth + 1})
+        for child in _child_bounds(bounds)
+    )
+    return _combine_children(high, error, depth, settings["maximum_depth"], children)
+
+
+@dataclass
+class _PreparedCell:
+    statistics: _Statistics | None = None
+    high: np.ndarray | None = None
+    error: float = 0.0
+    children: list | None = None
+    depth: int = 0
+    maximum_depth: int = 0
+
+
+def _prepare_parallel_cell(face, surface, classifier, bounds, tasks, **settings):
+    # Fixed dispatch depth, independent of worker count. Only split where the
+    # existing adaptive criterion requires it; never invent quadrature nodes.
+    if settings["depth"] >= 2:
+        face_index = settings["face_index"]
+        worker_settings = {key: value for key, value in settings.items() if key != "face_index"}
+        tasks.append((face_index, bounds, worker_settings))
+        return _PreparedCell()
+    statistics = _Statistics()
+    high, error, refine = _probe_adaptive_cell(
+        face, surface, classifier, bounds, statistics=statistics, **settings,
+    )
+    children = None
+    if refine:
+        children = [
+            _prepare_parallel_cell(face, surface, classifier, child, tasks,
+                                   **{**settings, "depth": settings["depth"] + 1})
+            for child in _child_bounds(bounds)
+        ]
+    return _PreparedCell(statistics, high, error, children, settings["depth"],
+                         settings["maximum_depth"])
+
+
+def _resolve_parallel_cell(plan, results, statistics):
+    if plan.statistics is None:
+        values, subtree_statistics = next(results)
+        statistics.merge(subtree_statistics)
+        return values
+    statistics.merge(plan.statistics)
+    if plan.children is None:
+        return plan.high, plan.high, plan.high, plan.error
+    children = (_resolve_parallel_cell(child, results, statistics) for child in plan.children)
+    return _combine_children(plan.high, plan.error, plan.depth, plan.maximum_depth, children)
+
+
+
 def integrate_brep_metrics(
     model: BRepModel,
     config: ProducibilityConfig,
     *,
     length_ref: float,
+    worker_pool=None,
 ) -> BRepIntegralResult:
     """Integrate canonical metric densities directly over trimmed BRep faces."""
+    if config.workers > 1 and worker_pool is None:
+        from .brep_parallel import BRepWorkerPool
+
+        with BRepWorkerPool(model, config) as pool:
+            return integrate_brep_metrics(model, config, length_ref=length_ref, worker_pool=pool)
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.BRepTopAdaptor import BRepTopAdaptor_FClass2d
 
@@ -422,36 +500,25 @@ def integrate_brep_metrics(
         pass_previous_total = np.zeros(_N_QUANTITIES, dtype=float)
         pass_previous_previous_total = np.zeros(_N_QUANTITIES, dtype=float)
         maximum_error = 0.0
+        prepared = []
+        tasks = []
+        settings = dict(
+            mode=mode, order=config.brep_quadrature_order,
+            tolerance=config.brep_quadrature_tolerance,
+            maximum_depth=config.brep_quadrature_max_depth, depth=0,
+            length_ref=length_ref, h_threshold=float(h_threshold), k_threshold=float(k_threshold),
+        )
         for face_index, face in enumerate(model.faces):
             surface = BRepAdaptor_Surface(face, True)
-            classifier = BRepTopAdaptor_FClass2d(
-                face,
-                float(config.brep_classifier_tolerance),
-            )
             try:
-                u_intervals, v_intervals = face_continuity_intervals(
-                    face,
-                    order=continuity_order,
-                )
+                u_intervals, v_intervals = face_continuity_intervals(face, order=continuity_order)
             except Exception as error:
-                statistics.face_failures.append(
-                    {
-                        "face_index": face_index,
-                        "stage": f"{mode}_continuity",
-                        "error": str(error),
-                    }
-                )
-                u_intervals = np.array(
-                    [surface.FirstUParameter(), surface.LastUParameter()], dtype=float
-                )
-                v_intervals = np.array(
-                    [surface.FirstVParameter(), surface.LastVParameter()], dtype=float
-                )
-            face_total = np.zeros(_N_QUANTITIES, dtype=float)
-            face_previous_total = np.zeros(_N_QUANTITIES, dtype=float)
-            face_previous_previous_total = np.zeros(_N_QUANTITIES, dtype=float)
-            face_error = 0.0
-            initial_cells = 0
+                statistics.face_failures.append({
+                    "face_index": face_index, "stage": f"{mode}_continuity", "error": str(error),
+                })
+                u_intervals = np.array([surface.FirstUParameter(), surface.LastUParameter()])
+                v_intervals = np.array([surface.FirstVParameter(), surface.LastVParameter()])
+            cells = []
             base = config.brep_quadrature_base_subdivisions
             for u_start, u_stop in pairwise(u_intervals):
                 for v_start, v_stop in pairwise(v_intervals):
@@ -459,32 +526,47 @@ def integrate_brep_metrics(
                     v_edges = np.linspace(v_start, v_stop, base + 1)
                     for u0, u1 in pairwise(u_edges):
                         for v0, v1 in pairwise(v_edges):
-                            initial_cells += 1
-                            (
-                                value,
-                                previous_value,
-                                previous_previous_value,
-                                error,
-                            ) = _adaptive_cell(
-                                face,
-                                surface,
-                                classifier,
-                                (float(u0), float(u1), float(v0), float(v1)),
-                                mode=mode,
-                                order=config.brep_quadrature_order,
-                                tolerance=config.brep_quadrature_tolerance,
-                                maximum_depth=config.brep_quadrature_max_depth,
-                                depth=0,
-                                length_ref=length_ref,
-                                h_threshold=float(h_threshold),
-                                k_threshold=float(k_threshold),
-                                statistics=statistics,
-                                face_index=face_index,
-                            )
-                            face_total += value
-                            face_previous_total += previous_value
-                            face_previous_previous_total += previous_previous_value
-                            face_error = max(face_error, error)
+                            bounds = (float(u0), float(u1), float(v0), float(v1))
+                            cells.append(bounds)
+                            tasks.append((face_index, bounds, settings))
+            prepared.append((u_intervals, v_intervals, cells))
+        plans = []
+        if worker_pool is not None:
+            subtree_tasks = []
+            for face_index, bounds, settings in tasks:
+                face = model.faces[face_index]
+                plans.append(_prepare_parallel_cell(
+                    face, BRepAdaptor_Surface(face, True),
+                    BRepTopAdaptor_FClass2d(face, float(config.brep_classifier_tolerance)),
+                    bounds, subtree_tasks, face_index=face_index, **settings,
+                ))
+            results = worker_pool.ordered("integration", subtree_tasks)
+        else:
+            results = None
+        plan_iterator = iter(plans)
+        for face_index, face in enumerate(model.faces):
+            u_intervals, v_intervals, cells = prepared[face_index]
+            surface = BRepAdaptor_Surface(face, True)
+            classifier = BRepTopAdaptor_FClass2d(face, float(config.brep_classifier_tolerance))
+            face_total = np.zeros(_N_QUANTITIES, dtype=float)
+            face_previous_total = np.zeros(_N_QUANTITIES, dtype=float)
+            face_previous_previous_total = np.zeros(_N_QUANTITIES, dtype=float)
+            face_error = 0.0
+            initial_cells = len(cells)
+            for bounds in cells:
+                if results is None:
+                    value, previous_value, previous_previous_value, error = _adaptive_cell(
+                        face, surface, classifier, bounds, statistics=statistics,
+                        face_index=face_index, **settings,
+                    )
+                else:
+                    value, previous_value, previous_previous_value, error = _resolve_parallel_cell(
+                        next(plan_iterator), results, statistics,
+                    )
+                face_total += value
+                face_previous_total += previous_value
+                face_previous_previous_total += previous_previous_value
+                face_error = max(face_error, error)
             pass_total += face_total
             pass_previous_total += face_previous_total
             pass_previous_previous_total += face_previous_previous_total
@@ -666,6 +748,7 @@ def integrate_brep_metrics(
         else 0.0,
     }
     metadata = {
+        "execution": worker_pool.metadata() if worker_pool is not None else {"requested_workers": 1, "executor": "serial"},
         "algorithm": "adaptive_tensor_gauss_legendre_over_trimmed_uv",
         "quadrature_order": int(config.brep_quadrature_order),
         "embedded_comparison_order": int(max(2, config.brep_quadrature_order - 2)),

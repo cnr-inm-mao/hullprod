@@ -1,7 +1,7 @@
-"""Literature-standard curvature estimators for isolated benchmark studies.
+"""Literature-standard curvature estimators and shared tensor kernels.
 
-Nothing in this module is called by the production metric pipeline.  The
-implementations deliberately do not smooth geometry, repair winding, clip
+Production uses the curvature-only Rusinkiewicz path through ``curvature``;
+the other estimators remain experimental. The implementations do not smooth geometry, repair winding, clip
 fields, or choose parameters from HullProd benchmark outcomes.
 """
 
@@ -187,13 +187,12 @@ def _project_cubic(
     )
 
 
-def _rusinkiewicz_tensor_vectorized(mesh: trimesh.Trimesh) -> DifferentialEstimate:
-    """Vectorized curvature-only form of the official tensor-recovery algebra."""
+def _rusinkiewicz_frame(mesh: trimesh.Trimesh):
+    """Resolve full-mesh normals, weights and vertex frames before partitioning."""
     faces = np.asarray(mesh.faces, dtype=np.int64)
     vertices = np.asarray(mesh.vertices, dtype=float)
     normals = max_weighted_vertex_normals(mesh)
     corner_area, point_area = _restricted_voronoi_corner_areas(mesh)
-    vertex_count = len(vertices)
 
     candidates = np.stack(
         (
@@ -213,6 +212,17 @@ def _rusinkiewicz_tensor_vectorized(mesh: trimesh.Trimesh) -> DifferentialEstima
     direction_u /= np.maximum(np.linalg.norm(direction_u, axis=1)[:, None], 1.0e-30)
     direction_v = np.cross(normals, direction_u)
 
+    return faces, vertices, normals, corner_area, point_area, direction_u, direction_v
+
+
+def _rusinkiewicz_face_contributions(
+    faces, vertices, normals, corner_area, point_area, direction_u, direction_v,
+):
+    """Independent face fits using the complete global vertex neighborhood.
+
+    Each call owns its temporary arrays and returns three contributions per
+    corner. It never accumulates into shared vertex arrays.
+    """
     points = vertices[faces]
     edge = np.stack(
         (points[:, 2] - points[:, 1], points[:, 0] - points[:, 2], points[:, 1] - points[:, 0]),
@@ -246,13 +256,7 @@ def _rusinkiewicz_tensor_vectorized(mesh: trimesh.Trimesh) -> DifferentialEstima
     regular = np.isfinite(determinant) & (np.abs(determinant) > np.finfo(float).tiny)
     fitted = np.zeros((len(faces), 3), dtype=float)
     fitted[regular] = np.linalg.solve(matrix[regular], right[regular, :, None]).squeeze(-1)
-    valid = np.ones(vertex_count, dtype=bool)
-    if np.any(~regular):
-        valid[np.unique(faces[~regular])] = False
-
-    ku = np.zeros(vertex_count)
-    kuv = np.zeros(vertex_count)
-    kv = np.zeros(vertex_count)
+    contributions = np.empty((len(faces), 3, 3), dtype=float)
     face_normal = np.cross(tangent, binormal)
     a, b, c = fitted.T
     for local in range(3):
@@ -276,10 +280,31 @@ def _rusinkiewicz_tensor_vectorized(mesh: trimesh.Trimesh) -> DifferentialEstima
         projected_1 = t00 * t10 * a + (t00 * t11 + t01 * t10) * b + t01 * t11 * c
         projected_2 = t10 * t10 * a + 2.0 * t10 * t11 * b + t11 * t11 * c
         weight = corner_area[:, local] / np.maximum(point_area[vertex], 1.0e-30)
-        np.add.at(ku, vertex, weight * projected_0)
-        np.add.at(kuv, vertex, weight * projected_1)
-        np.add.at(kv, vertex, weight * projected_2)
+        contributions[:, local, 0] = weight * projected_0
+        contributions[:, local, 1] = weight * projected_1
+        contributions[:, local, 2] = weight * projected_2
 
+    return regular, contributions
+
+
+def _rusinkiewicz_accumulate(faces, vertex_count, regular, contributions):
+    """Preserve the original corner-major, then source-face reduction order."""
+    valid = np.ones(vertex_count, dtype=bool)
+    if np.any(~regular):
+        valid[np.unique(faces[~regular])] = False
+    ku = np.zeros(vertex_count)
+    kuv = np.zeros(vertex_count)
+    kv = np.zeros(vertex_count)
+    for local in range(3):
+        np.add.at(ku, faces[:, local], contributions[:, local, 0])
+        np.add.at(kuv, faces[:, local], contributions[:, local, 1])
+        np.add.at(kv, faces[:, local], contributions[:, local, 2])
+    return ku, kuv, kv, valid
+
+
+def _rusinkiewicz_finish(ku, kuv, kv, valid):
+    """Recover pointwise principal invariants without changing the sign convention."""
+    vertex_count = len(ku)
     tensor = np.empty((vertex_count, 2, 2), dtype=float)
     tensor[:, 0, 0], tensor[:, 0, 1] = ku, kuv
     tensor[:, 1, 0], tensor[:, 1, 1] = kuv, kv
@@ -291,6 +316,16 @@ def _rusinkiewicz_tensor_vectorized(mesh: trimesh.Trimesh) -> DifferentialEstima
     gaussian = first * second
     valid &= np.isfinite(mean) & np.isfinite(gaussian)
     return DifferentialEstimate(mean, gaussian, None, valid)
+
+
+def _rusinkiewicz_tensor_vectorized(mesh: trimesh.Trimesh) -> DifferentialEstimate:
+    """Serial curvature-only form of the official tensor-recovery algebra."""
+    frame = _rusinkiewicz_frame(mesh)
+    faces, vertices = frame[:2]
+    regular, contributions = _rusinkiewicz_face_contributions(*frame)
+    return _rusinkiewicz_finish(
+        *_rusinkiewicz_accumulate(faces, len(vertices), regular, contributions)
+    )
 
 
 def rusinkiewicz_curvature(

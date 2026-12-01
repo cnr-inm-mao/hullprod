@@ -13,7 +13,9 @@ import trimesh
 from .experimental_standard_curvature import DifferentialEstimate, rusinkiewicz_curvature
 
 
-def estimate_mesh_curvature(mesh: trimesh.Trimesh) -> DifferentialEstimate:
+def estimate_mesh_curvature(
+    mesh: trimesh.Trimesh, *, workers: int = 1, execution: dict | None = None,
+) -> DifferentialEstimate:
     """Return signed conventional H and intrinsic K from tensor recovery.
 
     Mean curvature uses ``H=(k1+k2)/2``.  Its sign follows the consistently
@@ -21,4 +23,11 @@ def estimate_mesh_curvature(mesh: trimesh.Trimesh) -> DifferentialEstimate:
     Curvature-derivative recovery is deliberately skipped because production
     fairness uses the separately validated P1 face-gradient integral.
     """
+    if workers != 1:
+        from .mesh_parallel import parallel_mesh_curvature
+
+        return parallel_mesh_curvature(mesh, workers, execution=execution)
+    if execution is not None:
+        execution.update(requested_workers=1, executor="serial", task_counts={},
+                         reduction_order="corner_then_source_face")
     return rusinkiewicz_curvature(mesh, derivatives=False)

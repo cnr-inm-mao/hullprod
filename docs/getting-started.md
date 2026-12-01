@@ -2,8 +2,8 @@
 
 ## Install
 
-HullProd 1.0 supports Python 3.10--3.12. Install the standard package with both
-native-CAD and mesh support:
+HullProd 1.1 supports Python 3.10–3.12. The standard installation includes
+native CAD and mesh support.
 
 ```bash
 python -m pip install hullprod
@@ -29,6 +29,17 @@ The default output directory is `<input-stem>_hullprod/` in the current working
 directory. For example, `hullprod vessel.iges` writes `vessel_hullprod/`.
 
 ## Common options
+
+Use four CPU workers for one assessment, or let HullProd select a count from
+the available logical CPUs (up to 61). The default is one worker.
+
+```bash
+hullprod vessel.iges --parallel 4 --out cad_results
+hullprod vessel.stl --parallel --out mesh_results
+```
+
+[Parallel execution](parallel-execution.md) covers memory use, timing and
+numerical comparisons across platforms.
 
 Choose a result directory:
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from time import perf_counter
 
 import numpy as np
 import trimesh
@@ -419,8 +420,14 @@ def compute_metrics(
     )
 
     areas = vertex_areas(mesh)
+    phase_timings = {}
+    started = perf_counter()
     mesh_quality = analyze_mesh_quality(mesh, areas=areas)
-    estimate = estimate_mesh_curvature(mesh)
+    phase_timings["mesh_quality_seconds"] = perf_counter() - started
+    execution = {}
+    started = perf_counter()
+    estimate = estimate_mesh_curvature(mesh, workers=config.workers, execution=execution)
+    phase_timings["mesh_curvature_seconds"] = perf_counter() - started
     boundary = boundary_vertices(mesh)
     H = np.asarray(estimate.mean, dtype=float)
     h_valid = estimate.valid & np.isfinite(H) & np.isfinite(areas)
@@ -665,11 +672,16 @@ def compute_metrics(
         ),
     }
 
+    started = perf_counter()
+    edge_metadata = _edge_length_metadata(mesh)
+    phase_timings["mesh_edge_metadata_seconds"] = perf_counter() - started
     metadata = {
         **schema_metadata(),
         **signature_metadata(),
         "representation": "mesh",
         "backend": "mesh_rusinkiewicz",
+        "execution": execution,
+        "phase_timings": phase_timings,
         "n_vertices": len(mesh.vertices),
         "n_faces": len(mesh.faces),
         "is_watertight": bool(mesh.is_watertight),
@@ -719,7 +731,7 @@ def compute_metrics(
         "curvature_reliability_status": mesh_quality["curvature_reliability"]["status"],
         "mesh_quality": mesh_quality,
         "units": units,
-        **_edge_length_metadata(mesh),
+        **edge_metadata,
     }
 
     discriminant = np.maximum(H**2 - K_raw, 0.0)

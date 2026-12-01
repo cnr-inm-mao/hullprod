@@ -37,5 +37,21 @@ result = assess(
 ```
 
 Use `overwrite=True` only when intentionally writing into an existing nonempty
-directory. `assess_hull(...)` and `ProducibilityConfig` remain available for
-advanced and compatibility use.
+directory.
+
+## CPU workers
+
+Pass a `ProducibilityConfig` to `assess` to choose a worker count. Place native
+CAD assessments called from a parallel script inside a main guard so that each
+worker can import the script safely.
+
+```python
+from hullprod import ProducibilityConfig, assess
+
+if __name__ == "__main__":
+    result = assess("myvessel.iges", config=ProducibilityConfig(workers=4))
+    print(result.signature)
+```
+
+The same configuration is accepted by `assess_hull`.
+[Parallel execution](parallel-execution.md) describes the two backends.

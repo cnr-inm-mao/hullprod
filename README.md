@@ -10,9 +10,9 @@
 
 [![CI](https://github.com/cnr-inm-mao/hullprod/actions/workflows/ci.yml/badge.svg)](https://github.com/cnr-inm-mao/hullprod/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/hullprod.svg)](https://pypi.org/project/hullprod/)
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22288105.svg)](https://doi.org/10.5281/zenodo.22288105)
+[![Software DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22287356.svg)](https://doi.org/10.5281/zenodo.22287356)
 ![Python 3.10–3.12](https://img.shields.io/badge/python-3.10%E2%80%933.12-blue)
-[![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
+[![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue)](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/LICENSE)
 
 **Geometry-based producibility screening for ship hull surfaces.**
 
@@ -23,14 +23,14 @@ representation provenance.
 
 ## Installation
 
-HullProd requires Python 3.10–3.12. The intended public installation command is:
+Install HullProd with Python 3.10–3.12.
 
 ```bash
 pip install hullprod
 ```
 
-One installation includes both the native OpenCascade and triangle-mesh
-backends; no separate CAD extra or system OpenCascade installation is required.
+The standard installation includes the native OpenCascade and triangle-mesh
+backends.
 
 ## Quick start
 
@@ -49,6 +49,10 @@ hullprod myvessel.stl
 HullProd selects the backend from the file extension and writes a predictable
 `myvessel_hullprod/` result directory.
 
+To use four CPU workers for one hull, add `--parallel 4`. For automatic
+selection, use `--parallel` after the input filename. A plain invocation
+uses one worker. [Parallel execution](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/parallel-execution.md)
+
 To supply the normalization length explicitly:
 
 ```bash
@@ -61,12 +65,12 @@ unit, working unit, and interpreted value before integration and warns about a
 large discrepancy from the automatic geometric span without changing the
 supplied value.
 
-See [Getting started](docs/getting-started.md) for output-directory controls
+See [Getting started](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/getting-started.md) for output-directory controls
 and other normal options.
 
 ## Recommended signature
 
-HullProd 1.0 reports exactly:
+The recommended signature contains seven values.
 
 ```text
 [I_D, I_D_plus, I_D_minus,
@@ -82,7 +86,7 @@ HullProd 1.0 reports exactly:
 Together they describe **intensity**, **sign**, and **areal extent**. HullProd
 does not combine them into a universal scalar producibility score. The default
 quasi-zero factors are `h_f = k_f = 1e-4`; these are numerical classification
-thresholds, not manufacturing limits. See [Metrics](docs/metrics.md) for the
+thresholds, not manufacturing limits. See [Metrics](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/metrics.md) for the
 equations and interpretation.
 
 ## What HullProd produces
@@ -96,7 +100,7 @@ A normal result directory contains:
 - `fields/` with ParaView-readable VTP and portable CSV surface fields.
 
 The complete output contract and file roles are documented in
-[Outputs](docs/outputs.md).
+[Outputs](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/outputs.md).
 
 ## Supported geometry
 
@@ -136,18 +140,19 @@ result = assess("myvessel.iges")
 print(result.signature)
 ```
 
-See the [Python API guide](docs/python-api.md).
+See the [Python API guide](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/python-api.md).
 
 ## Documentation
 
-- [Theory, implementation and user manual (PDF)](docs/manual/HullProd_Manual.pdf)
-- [Getting started](docs/getting-started.md)
-- [Recommended metrics](docs/metrics.md)
-- [Result files and field exports](docs/outputs.md)
-- [Validity and provenance](docs/validity-and-provenance.md)
-- [Python API](docs/python-api.md)
-- [Experimental quantities](docs/experimental.md)
-- [Release history](CHANGELOG.md)
+- [Theory, implementation and user manual (PDF)](https://raw.githubusercontent.com/cnr-inm-mao/hullprod/v1.1.0/docs/manual/HullProd_Manual.pdf)
+- [Getting started](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/getting-started.md)
+- [Parallel execution](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/parallel-execution.md)
+- [Recommended metrics](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/metrics.md)
+- [Result files and field exports](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/outputs.md)
+- [Validity and provenance](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/validity-and-provenance.md)
+- [Python API](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/python-api.md)
+- [Experimental quantities](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/experimental.md)
+- [Release history](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/CHANGELOG.md)
 
 Documentation comprises this README, the versioned Markdown guides under
 `docs/`, and the illustrated PDF manual. The manual covers the implemented
@@ -162,7 +167,7 @@ placement, forming simulation, optimization, or geometry repair.
 
 Auxiliary, mesh-diagnostic, and experimental quantities are kept separate from
 the recommended signature. Their status is explained in
-[Experimental quantities](docs/experimental.md).
+[Experimental quantities](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/experimental.md).
 
 ## Funding
 
@@ -184,18 +189,18 @@ For scientific use of HullProd, please cite the companion paper:
 > https://arxiv.org/abs/2609.27544
 > DOI: https://doi.org/10.48550/arXiv.2609.27544
 
-This paper is the preferred scientific citation in [CITATION.cff](CITATION.cff).
-Software version and archive metadata are retained for reproducibility.
+This paper is the preferred scientific citation in [CITATION.cff](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/CITATION.cff).
+For reproducibility, record the installed HullProd version. [Software releases](https://github.com/cnr-inm-mao/hullprod/releases) · [Zenodo archive for all versions](https://doi.org/10.5281/zenodo.22287356)
 
 ## Contributing
 
 Bug reports, documentation corrections, reproducible analytical tests, and
 carefully scoped numerical improvements are welcome. See
-[CONTRIBUTING.md](CONTRIBUTING.md) before proposing changes to scientific
+[CONTRIBUTING.md](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/CONTRIBUTING.md) before proposing changes to scientific
 definitions.
 
 ## License
 
-HullProd is distributed under the [BSD-3-Clause license](LICENSE). The bundled
+HullProd is distributed under the [BSD-3-Clause license](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/LICENSE). The bundled
 analytical sphere fixtures are project-owned; restricted benchmark geometry is
 not redistributed.

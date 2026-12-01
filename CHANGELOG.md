@@ -7,6 +7,16 @@ breaking the public contract, minor releases add backward-compatible features,
 and major releases may change public schemas, formulas, CLI behavior, or field
 and output-layout contracts.
 
+## [1.1.0] - 2026-12-01
+
+- Added `--parallel [N]` and `ProducibilityConfig(workers=N)` for
+  concurrent IGES/STEP integration and field evaluation, and for
+  STL/OBJ/PLY mesh curvature. The default is one worker.
+- Vectorized mesh edge pairing and boundary counting.
+- Added NetworkX to the runtime dependencies so that Trimesh can repair
+  inconsistent triangle winding in a standard installation.
+- Used portable path separators for Windows field manifests and report links.
+
 ## [1.0.1] - 2026-09-03
 
 ### Fixed

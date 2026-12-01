@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from time import perf_counter
 from typing import Any
 
 import numpy as np
@@ -141,13 +142,62 @@ def resolve_display_settings(
     }
 
 
+def _evaluate_field_block(faces, surfaces, uv_values, face_indices, *, need_third):
+    """Evaluate a stable input block; retain the released D3-to-D2 fallback masks."""
+    count = len(uv_values)
+    mean = np.full(count, np.nan)
+    gaussian = np.full(count, np.nan)
+    gradient_squared = np.full(count, np.nan)
+    normal = np.full((count, 3), np.nan)
+    valid = np.zeros(count, dtype=float)
+    fairness_valid = np.zeros(count, dtype=float)
+    for index, ((u, v), face_index) in enumerate(zip(uv_values, face_indices, strict=True)):
+        try:
+            value = evaluate_surface_differential(
+                faces[face_index],
+                u,
+                v,
+                need_third=need_third,
+                surface=surfaces[face_index],
+            )
+            mean[index] = value.mean_curvature
+            gaussian[index] = value.gaussian_curvature
+            normal[index] = value.normal
+            valid[index] = 1.0
+            if need_third and value.gradient_mean_squared is not None:
+                gradient_squared[index] = value.gradient_mean_squared
+                fairness_valid[index] = 1.0
+        except Exception:
+            try:
+                value = evaluate_surface_differential(
+                    faces[face_index],
+                    u,
+                    v,
+                    need_third=False,
+                    surface=surfaces[face_index],
+                )
+                mean[index] = value.mean_curvature
+                gaussian[index] = value.gaussian_curvature
+                normal[index] = value.normal
+                valid[index] = 1.0
+            except Exception:
+                pass
+    return mean, gaussian, gradient_squared, normal, valid, fairness_valid
+
+
 def generate_brep_display(
     model: BRepModel,
     config: ProducibilityConfig,
     *,
     length_ref: float,
+    worker_pool=None,
 ) -> BRepDisplay:
     """Tessellate for drawing, then sample fields from exact face derivatives."""
+    if config.workers > 1 and worker_pool is None:
+        from .brep_parallel import BRepWorkerPool
+
+        with BRepWorkerPool(model, config) as pool:
+            return generate_brep_display(model, config, length_ref=length_ref, worker_pool=pool)
     from OCP.BRep import BRep_Tool
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
@@ -226,46 +276,27 @@ def generate_brep_display(
     valid = np.zeros(count, dtype=float)
     fairness_valid = np.zeros(count, dtype=float)
     classes = np.full(count, int(CurvatureClassID.INVALID), dtype=np.int8)
-    surfaces = [BRepAdaptor_Surface(face, True) for face in model.faces]
-    for index, ((u, v), face_index) in enumerate(zip(uv_values, face_indices, strict=True)):
-        try:
-            value = evaluate_surface_differential(
-                model.faces[face_index],
-                u,
-                v,
-                need_third=config.brep_compute_fairness,
-                surface=surfaces[face_index],
-            )
-            mean[index] = value.mean_curvature
-            gaussian[index] = value.gaussian_curvature
-            normal[index] = value.normal
-            valid[index] = 1.0
-            if config.brep_compute_fairness and value.gradient_mean_squared is not None:
-                gradient_squared[index] = value.gradient_mean_squared
-                fairness_valid[index] = 1.0
-            if abs(gaussian[index]) <= k_threshold and abs(mean[index]) <= h_threshold:
-                classes[index] = int(CurvatureClassID.FLAT)
-            elif abs(gaussian[index]) <= k_threshold:
-                classes[index] = int(CurvatureClassID.SINGLE_CURVATURE)
-            elif gaussian[index] > k_threshold:
-                classes[index] = int(CurvatureClassID.ELLIPTIC_DOUBLE_CURVATURE)
-            else:
-                classes[index] = int(CurvatureClassID.SADDLE_REVERSE_DOUBLE_CURVATURE)
-        except Exception:
-            try:
-                value = evaluate_surface_differential(
-                    model.faces[face_index],
-                    u,
-                    v,
-                    need_third=False,
-                    surface=surfaces[face_index],
-                )
-                mean[index] = value.mean_curvature
-                gaussian[index] = value.gaussian_curvature
-                normal[index] = value.normal
-                valid[index] = 1.0
-            except Exception:
-                pass
+    field_started = perf_counter()
+    if worker_pool is None:
+        surfaces = [BRepAdaptor_Surface(face, True) for face in model.faces]
+        mean, gaussian, gradient_squared, normal, valid, fairness_valid = _evaluate_field_block(
+            model.faces, surfaces, uv_values, face_indices, need_third=config.brep_compute_fairness,
+        )
+    else:
+        block_size = 256
+        tasks = (
+            (uv_values[start:start + block_size], face_indices[start:start + block_size],
+             config.brep_compute_fairness)
+            for start in range(0, count, block_size)
+        )
+        for block_index, values in enumerate(worker_pool.ordered("fields", tasks)):
+            start = block_index * block_size
+            stop = start + len(values[0])
+            for destination, source in zip(
+                (mean, gaussian, gradient_squared, normal, valid, fairness_valid), values, strict=True,
+            ):
+                destination[start:stop] = source
+    field_seconds = perf_counter() - field_started
     sample_valid = valid.astype(bool)
     classes[sample_valid & (np.abs(gaussian) <= k_threshold) & (np.abs(mean) <= h_threshold)] = int(
         CurvatureClassID.FLAT
@@ -313,5 +344,9 @@ def generate_brep_display(
         "face_count": len(mesh.faces),
         "triangle_count": len(mesh.faces),
         "field_source": "direct_BRep_face_UV_differential_evaluation",
+        "field_evaluation_seconds": field_seconds,
+        "execution": worker_pool.metadata() if worker_pool is not None else {
+            "requested_workers": 1, "executor": "serial",
+        },
     }
     return BRepDisplay(mesh=mesh, local_fields=local_fields, metadata=metadata)

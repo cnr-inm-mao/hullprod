@@ -24,6 +24,7 @@ def _implementation_digest() -> str:
     for name in (
         "brep_geometry.py",
         "brep_quadrature.py",
+        "brep_parallel.py",
         "brep_sections.py",
         "brep_metrics.py",
         "brep_display.py",

@@ -363,6 +363,7 @@ def write_outputs(result, out_dir: str | Path) -> dict[str, str]:
         "continuity": result.metadata.get("continuity"),
         "warnings": result.metadata.get("warnings", []),
         "phase_timings": result.metadata.get("phase_timings"),
+        "execution": result.metadata.get("execution"),
         "canonical_metrics_depend_on_display_mesh": result.metadata.get(
             "canonical_metrics_depend_on_display_mesh"
         ),
@@ -409,7 +410,7 @@ def write_outputs(result, out_dir: str | Path) -> dict[str, str]:
     )
 
     relative_paths = [
-        str(path.relative_to(out_dir)) for path in out_dir.rglob("*") if path.is_file()
+        path.relative_to(out_dir).as_posix() for path in out_dir.rglob("*") if path.is_file()
     ]
     relative_paths.extend(["report.html", "output_manifest.json"])
     (out_dir / "report.html").write_text(
