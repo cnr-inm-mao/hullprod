@@ -9,7 +9,7 @@
 # HullProd
 
 [![CI](https://github.com/cnr-inm-mao/hullprod/actions/workflows/ci.yml/badge.svg)](https://github.com/cnr-inm-mao/hullprod/actions/workflows/ci.yml)
-[![PyPI version](https://img.shields.io/pypi/v/hullprod.svg)](https://pypi.org/project/hullprod/)
+[![PyPI version](https://img.shields.io/pypi/v/hullprod)](https://pypi.org/project/hullprod/)
 [![Software DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22287356.svg)](https://doi.org/10.5281/zenodo.22287356)
 ![Python 3.10–3.12](https://img.shields.io/badge/python-3.10%E2%80%933.12-blue)
 [![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue)](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/LICENSE)
