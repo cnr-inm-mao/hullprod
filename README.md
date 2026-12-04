@@ -144,6 +144,8 @@ See the [Python API guide](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/d
 
 ## Documentation
 
+- [HullProd research software overview — MAO Research Group, CNR-INM](https://cnr-inm-mao.github.io/software/hullprod/)
+- [MAO Research Group](https://cnr-inm-mao.github.io/)
 - [Theory, implementation and user manual (PDF)](https://raw.githubusercontent.com/cnr-inm-mao/hullprod/v1.1.0/docs/manual/HullProd_Manual.pdf)
 - [Getting started](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/getting-started.md)
 - [Parallel execution](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/docs/parallel-execution.md)
