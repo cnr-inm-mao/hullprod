@@ -13,6 +13,7 @@
 [![Software DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.22287356.svg)](https://doi.org/10.5281/zenodo.22287356)
 ![Python 3.10–3.12](https://img.shields.io/badge/python-3.10%E2%80%933.12-blue)
 [![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-blue)](https://github.com/cnr-inm-mao/hullprod/blob/v1.1.0/LICENSE)
+[![Manual](https://img.shields.io/badge/manual-PDF-4199c2)](https://raw.githubusercontent.com/cnr-inm-mao/hullprod/v1.1.0/docs/manual/HullProd_Manual.pdf)
 
 **Geometry-based producibility screening for ship hull surfaces.**
 
